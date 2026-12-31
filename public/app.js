@@ -398,7 +398,7 @@ async function loadDetail(id) {
   let d;
   try { d = await api(`/api/tickets/${id}`); } catch (e) { return toast(e.message); }
   if (S.selected !== id) return; // inzwischen anderes Ticket gewählt
-  const full = !S.detail || S.detail.status !== d.status || S.detail.claimedByName !== d.claimedByName || S.detail.bot !== d.bot;
+  const full = !S.detail || S.detail.status !== d.status || S.detail.claimedByName !== d.claimedByName || S.detail.bot !== d.bot || S.detail.writeHint !== d.writeHint;
   S.detail = d;
   if (full) renderDetail(d);
   renderMessages(d, full);
@@ -421,18 +421,18 @@ function renderDetail(d) {
         d.status === 'open' && h('button', { class: 'btn', type: 'button', onclick: (e) => act(d.id, 'claim', e.currentTarget) }, icon('claim'), 'Übernehmen'),
         d.status === 'claimed' && h('button', { class: 'btn', type: 'button', onclick: (e) => act(d.id, 'unclaim', e.currentTarget) }, icon('back'), 'Freigeben'),
         d.status !== 'closed' && assignSelect(d),
-        d.status !== 'closed' && h('button', { class: 'btn', type: 'button', title: 'Schließen anfragen: die Person im Ticket fragen, ob ihr Anliegen erledigt ist (wie /close-request)', 'aria-label': 'Schließen anfragen', onclick: (e) => act(d.id, 'close-request', e.currentTarget) }, icon('check'), 'Erledigt?'),
+        d.status !== 'closed' && h('button', { class: 'btn', type: 'button', title: 'Schließen anfragen: die Person im Ticket fragen, ob ihr Anliegen erledigt ist (wie /close fragen:True)', 'aria-label': 'Schließen anfragen', onclick: (e) => act(d.id, 'close-request', e.currentTarget) }, icon('check'), 'Erledigt?'),
         d.status !== 'closed' && closeButton(d.id),
         // Nebensachen nur als Symbol: so passt alles neben den Titel und der Verlauf bekommt mehr Höhe
         bigButton(),
         h('a', { class: 'btn btn-icon', href: `/transkript/${d.id}`, target: '_blank', rel: 'noopener', title: 'Transkript ansehen', 'aria-label': 'Transkript ansehen' }, icon('layers')),
         h('a', { class: 'btn btn-icon', href: `/transkript/${d.id}?download`, download: '', title: 'Transkript herunterladen', 'aria-label': 'Transkript herunterladen' }, icon('download')),
-        h('a', { class: 'btn btn-icon', href: d.url, target: '_blank', rel: 'noopener noreferrer', title: 'In Discord öffnen', 'aria-label': 'In Discord öffnen' }, icon('external')))),
+        d.url && h('a', { class: 'btn btn-icon', href: d.url, target: '_blank', rel: 'noopener noreferrer', title: 'In Discord öffnen', 'aria-label': 'In Discord öffnen' }, icon('external')))),
     ...[applicationBox(d.application)].filter(Boolean), // replaceChildren schreibt null sonst als Text
     h('div', { class: 'd-body', id: 'messages' }),
     d.status === 'closed'
       ? h('div', { class: 'd-closed' }, icon('lock'), `Geschlossen ${rel(d.closedAt)} von ${d.closedByName ?? 'Unbekannt'}. Der Verlauf bleibt lesbar.`)
-      : composer(d.id, d.people),
+      : d.writeHint ? h('div', { class: 'd-closed' }, icon('lock'), d.writeHint) : composer(d.id, d.people),
   );
 }
 
@@ -448,7 +448,7 @@ function applicationBox(a) {
       h('span', { class: 'd-app-toggle' }, h('span', { class: 'closed-only' }, 'Anzeigen'), h('span', { class: 'open-only' }, 'Ausblenden'), icon('chevron'))),
     h('dl', {}, facts.map(([k, v]) => h('div', {}, h('dt', {}, k),
       h('dd', {}, /^https:\/\/github\.com\//.test(v) ? h('a', { href: v, target: '_blank', rel: 'noopener noreferrer' }, v) : String(v))))),
-    [['Über mich', a.about], ['Erfahrung', a.experience], ['Motivation', a.motivation], ['Anmerkung zur Testaufgabe', a.task?.note]].filter(([, t]) => t)
+    [['Vorgeschichte', a.vorgeschichte], ['Über mich', a.about], ['Erfahrung', a.experience], ['Motivation', a.motivation], ['Anmerkung zur Testaufgabe', a.task?.note]].filter(([, t]) => t)
       .map(([k, t]) => h('section', {}, h('h3', {}, k), h('p', {}, t))),
     h('div', { class: 'd-app-actions' },
       h('a', { class: 'btn', href: `/bewerbung/${a.num}`, target: '_blank', rel: 'noopener' }, icon('external'), 'Online ansehen'),
@@ -1676,7 +1676,7 @@ function renderCases() {
   if (!d) return;
   const q = K.query.replace(/^#/, '');
   const list = d.warnings.filter((w) => (!K.by || w.by === K.by) && (!K.active || w.active)
-    && (!q || (w.case && String(w.case) === q) || [w.case ? `#${w.case}` : '', w.name, w.tag, w.reason, w.evidence?.content ?? '', w.evidence?.match ?? '', ...(w.evidence?.chat ?? []).map((m) => m.text)]
+    && (!q || (w.case && String(w.case) === q) || [w.case ? `#${w.case}` : '', w.name, w.tag, w.reason, w.paragraf ?? '', w.evidence?.content ?? '', w.evidence?.match ?? '', ...(w.evidence?.chat ?? []).map((m) => m.text)]
       .join(' ').toLowerCase().includes(K.query)));
   $('#case-count').textContent = `${list.length} ${list.length === 1 ? 'Akte' : 'Akten'}`;
   $('#case-list').replaceChildren(...(list.length ? list.map((w) => h('li', {}, h('button', {
@@ -1686,7 +1686,7 @@ function renderCases() {
   h('span', { class: 't-main' },
     h('span', { class: 't-top' }, h('span', { class: 't-num' }, w.case ? `Akte #${w.case}` : 'Ohne Nummer'), h('span', {}, w.by)),
     h('span', { class: 't-subject' }, w.name),
-    h('span', { class: 't-user' }, w.reason)),
+    h('span', { class: 't-user' }, w.paragraf ? `${w.paragraf}: ${w.reason}` : w.reason)),
   h('span', { class: 't-side' }, h('span', { class: `status ${w.active ? 'status-open' : 'status-closed'}` }, w.active ? 'aktiv' : 'abgelaufen'), time(w.at)))))
     : [h('li', {}, empty('shield', 'Keine Akten', K.query || K.by || K.active ? 'Für diesen Filter gibt es nichts.' : `Noch keine Verwarnungen. Sie zählen ${d.warnDays} Tage.`))]));
   renderCaseDetail();
@@ -1706,6 +1706,7 @@ function renderCaseDetail() {
       h('div', { class: 'case-title' },
         h('div', { class: 'd-kicker' }, w.case ? `Akte #${w.case}` : 'Akte ohne Nummer', h('span', { class: 'sep' }), w.by === 'AutoMod' || w.by === 'Bot' ? 'automatisch' : 'vom Team'),
         h('h2', {}, w.reason),
+        w.paragraf && h('p', { class: 'muted' }, 'Verstoß gegen ', w.paragrafUrl ? h('a', { href: w.paragrafUrl, target: '_blank', rel: 'noopener' }, w.paragraf) : w.paragraf),
         h('div', { class: 'd-meta' }, avatar(w, 'xs'), h('strong', {}, w.name), w.tag && h('span', { class: 'muted' }, `@${w.tag}`),
           h('span', { class: 'dot-sep' }), h('span', { class: `status ${w.active ? 'status-open' : 'status-closed'}` }, w.active ? 'aktiv' : 'abgelaufen'),
           !w.onServer && h('span', { class: 'muted' }, 'nicht mehr auf dem Server'))),
@@ -2414,7 +2415,7 @@ function setupUpdates() {
   $('#up-ai-go').addEventListener('click', async () => {
     const btn = $('#up-ai-go');
     btn.disabled = true;
-    btn.lastChild.textContent = 'SandAI schreibt …';
+    btn.lastChild.textContent = 'Ayvo AI schreibt …';
     try { if (fillUpdate(await api('/api/updates/ai', { text: $('#up-ai').value }))) toast('Ausgefüllt. Bitte prüfen.'); } catch (err) { toast(err.message); } finally {
       btn.disabled = false;
       btn.lastChild.textContent = 'Mit KI ausfüllen';
@@ -2692,7 +2693,7 @@ function renderDevDash(d) {
   const next = d.events.filter((e) => e.start > Date.now() - 36e5).slice(0, 5);
   $('#dev-events').replaceChildren(...(next.length ? next.map((e) => h('a', { class: 'dev-line', href: e.url, target: '_blank', rel: 'noopener noreferrer' },
     h('strong', {}, e.name), h('span', { class: 'muted small' }, new Date(e.start).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))))
-    : [h('p', { class: 'muted small' }, 'Keine Termine. Mit /tb plant ihr eine Teambesprechung.')]));
+    : [h('p', { class: 'muted small' }, 'Keine Termine. Mit /besprechung plant ihr eine Teambesprechung.')]));
 }
 
 function renderDevTasks(d, isDev) {
